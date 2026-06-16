@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>實時互動摸頭產生器 | Petpet Generator</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        esports: {
+                            dark: '#0B0E14',
+                            panel: '#151A25',
+                            neon: '#00FFA3',
+                            purple: '#A64AFF',
+                            danger: '#FF3366'
+                        }
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- GIF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
+    <style>
+        /* Custom Scrollbar for Settings Panel */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #0B0E14;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #A64AFF;
+        }
+
+        /* Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #00FFA3;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(0, 255, 163, 0.5);
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 2px;
+        }
+
+        /* Edit Mode Crosshair */
+        .cursor-edit {
+            cursor: crosshair !important;
+        }
+
+        /* Recording Pulse Effect */
+        .recording-pulse {
+            box-shadow: inset 0 0 0 4px #FF3366, 0 0 20px rgba(255, 51, 102, 0.5) !important;
+            animation: pulse-danger 1.5s infinite;
+        }
+
+        @keyframes pulse-danger {
+            0% {
+                box-shadow: inset 0 0 0 4px #FF3366, 0 0 20px rgba(255, 51, 102, 0.5);
+            }
+
+            50% {
+                box-shadow: inset 0 0 0 4px #FF3366, 0 0 40px rgba(255, 51, 102, 0.8);
+            }
+
+            100% {
+                box-shadow: inset 0 0 0 4px #FF3366, 0 0 20px rgba(255, 51, 102, 0.5);
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-esports-dark text-white h-screen overflow-hidden font-sans select-none flex">
+
+    <!-- i18n & Audio Init Overlay -->
+    <div id="langOverlay" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md">
+        <div
+            class="bg-esports-panel p-8 rounded-2xl border border-esports-purple shadow-[0_0_30px_rgba(166,74,255,0.3)] text-center max-w-md w-full">
+            <h1
+                class="text-3xl font-bold mb-6 text-transparent bg-clip-text bg-gradient-to-r from-esports-neon to-esports-purple">
+                Petpet Generator</h1>
+            <p class="text-gray-400 mb-8">Select your language / 選擇語言 / 言語を選択</p>
+            <div class="space-y-4">
+                <button onclick="initApp('zh')"
+                    class="w-full py-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-esports-neon transition-all font-bold">繁體中文</button>
+                <button onclick="initApp('en')"
+                    class="w-full py-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-esports-neon transition-all font-bold">English</button>
+                <button onclick="initApp('ja')"
+                    class="w-full py-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-esports-neon transition-all font-bold">日本語</button>
+            </div>
+            <p class="mt-6 text-xs text-slate-500">*Clicking will also unlock audio context.</p>
+        </div>
+    </div>
+
+    <!-- Render Mask / Progress Overlay -->
+    <div id="renderOverlay"
+        class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/90 backdrop-blur-xl hidden">
+        <div class="w-24 h-24 border-4 border-esports-neon border-t-transparent rounded-full animate-spin mb-8"></div>
+        <h2 id="renderTitle" class="text-2xl font-bold text-esports-neon mb-4 tracking-widest">RENDERING...</h2>
+        <div class="w-96 bg-slate-800 rounded-full h-4 overflow-hidden border border-slate-600">
+            <div id="renderProgress"
+                class="bg-gradient-to-r from-esports-purple to-esports-neon h-full w-0 transition-all duration-200">
+            </div>
+        </div>
+        <p id="renderStatus" class="mt-4 text-slate-400 text-sm">Processing frames...</p>
+    </div>
+
+    <!-- MAIN APP -->
+    <!-- Left: Canvas Area -->
+    <div id="canvasContainer"
+        class="flex-1 relative flex items-center justify-center p-8 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCI+PHBhdGggZD0iTTAgMGgyMHYyMEgwem0xMCAwaDEwdjEwSDEwem0wIDEwSDB2MTBoMTB6IiBmaWxsPSIjMTExIiBmaWxsLW9wYWNpdHk9IjAuNSIvPjwvc3ZnPg==')] border-r border-slate-800 transition-all">
+
+        <!-- WebM/GIF Recording Indicator -->
+        <div id="recordIndicator"
+            class="absolute top-8 right-8 flex items-center space-x-3 bg-black/50 px-4 py-2 rounded-full border border-esports-danger opacity-0 transition-opacity duration-300">
+            <div class="w-3 h-3 bg-esports-danger rounded-full animate-pulse"></div>
+            <span id="recordTimer" class="font-mono font-bold text-esports-danger">00:00</span>
+        </div>
+
+        <div id="editModeBadge"
+            class="absolute top-8 left-8 bg-esports-purple text-white px-4 py-1 rounded-full text-sm font-bold shadow-[0_0_10px_rgba(166,74,255,0.8)] hidden">
+            <span data-i18n="editModeActive">編輯模式啟用</span>
+        </div>
+
+        <!-- The Interactive Canvas -->
+        <canvas id="mainCanvas"
+            class="bg-transparent shadow-2xl rounded-xl transition-all border-2 border-transparent"></canvas>
+    </div>
+
+    <!-- Right: Control Panel -->
+    <div class="w-96 bg-esports-panel flex flex-col h-full shadow-[-10px_0_30px_rgba(0,0,0,0.5)] z-10 relative">
+        <div class="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-900/50">
+            <h2
+                class="text-xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-esports-neon to-blue-400">
+                PETPET<br>STUDIO</h2>
+            <div class="flex items-center space-x-2">
+                <label class="flex items-center cursor-pointer">
+                    <div class="relative">
+                        <input type="checkbox" id="editModeToggle" class="sr-only">
+                        <div class="block bg-slate-700 w-10 h-6 rounded-full transition-colors"></div>
+                        <div class="dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform"></div>
+                    </div>
+                    <span class="ml-2 text-xs font-bold text-slate-400 uppercase" data-i18n="editMode">編輯模式</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-6 space-y-8">
+
+            <!-- Global / Media Section -->
+            <section class="space-y-4">
+                <h3 class="text-sm font-bold text-slate-400 border-b border-slate-700 pb-2 uppercase"
+                    data-i18n="mediaAssets">多媒體資源</h3>
+
+                <div class="space-y-2">
+                    <label class="text-xs font-bold text-slate-300 block" data-i18n="presets">角色大廳 (Presets)</label>
+                    <select id="presetSelect"
+                        class="w-full bg-slate-800 border border-slate-600 rounded p-2 text-sm text-white focus:border-esports-neon outline-none">
+                        <option value="custom" data-i18n="custom">自訂</option>
+                        <option value="slime" data-i18n="presetSlime">預設：史萊姆</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label class="text-xs font-bold text-slate-300 block" data-i18n="uploadStatic">上傳靜止圖</label>
+                        <button onclick="document.getElementById('staticUpload').click()"
+                            class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded p-2 text-xs transition-colors">選擇檔案</button>
+                        <input type="file" id="staticUpload" accept="image/*" class="hidden">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs font-bold text-slate-300 block"
+                            data-i18n="uploadSquished">上傳被摸圖(可選)</label>
+                        <button onclick="document.getElementById('squishedUpload').click()"
+                            class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded p-2 text-xs transition-colors">選擇檔案</button>
+                        <input type="file" id="squishedUpload" accept="image/*" class="hidden">
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="text-xs font-bold text-slate-300 block" data-i18n="uploadBGM">背景音樂 (BGM)</label>
+                    <div class="flex space-x-2">
+                        <button onclick="document.getElementById('bgmUpload').click()"
+                            class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded p-2 text-xs transition-colors">上傳
+                            MP3</button>
+                        <input type="file" id="bgmUpload" accept="audio/*" class="hidden">
+                        <button id="toggleBgmBtn"
+                            class="w-10 bg-slate-800 border border-slate-600 rounded flex items-center justify-center hover:text-esports-neon">🔊</button>
+                    </div>
+                    <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.3" class="mt-2">
+                </div>
+            </section>
+
+            <!-- Tweaks Section -->
+            <section class="space-y-4">
+                <div class="flex justify-between items-end border-b border-slate-700 pb-2">
+                    <h3 class="text-sm font-bold text-slate-400 uppercase" data-i18n="positionTweaks">位置與形變微調</h3>
+                    <div class="flex space-x-2">
+                        <button id="btnSyncStatic"
+                            class="text-[10px] bg-slate-800 px-2 py-1 rounded hover:bg-esports-purple text-white transition-colors"
+                            data-i18n="syncToSquish">同步至被摸</button>
+                        <button id="btnReset"
+                            class="text-[10px] bg-slate-800 px-2 py-1 rounded hover:bg-slate-600 text-white transition-colors"
+                            data-i18n="reset">還原</button>
+                    </div>
+                </div>
+
+                <!-- Tabs -->
+                <div class="flex space-x-1 p-1 bg-slate-800 rounded-lg">
+                    <button id="tabStatic"
+                        class="flex-1 py-1 text-xs font-bold rounded-md bg-esports-purple text-white shadow-md transition-all"
+                        data-i18n="staticState">靜止時</button>
+                    <button id="tabSquished"
+                        class="flex-1 py-1 text-xs font-bold rounded-md text-slate-400 hover:text-white transition-all"
+                        data-i18n="squishedState">被摸時</button>
+                </div>
+
+                <!-- Control Sliders Container -->
+                <div id="controlsContainer" class="space-y-4 bg-slate-800/50 p-4 rounded-lg border border-slate-700/50">
+                    <!-- Sliders injected by JS -->
+                </div>
+
+                <div class="space-y-2 mt-4">
+                    <label class="text-xs font-bold text-slate-300 flex justify-between">
+                        <span data-i18n="petSpeed">摸頭速度</span>
+                        <span id="speedVal" class="text-esports-neon font-mono">1.0x</span>
+                    </label>
+                    <input type="range" id="speedSlider" min="0.5" max="3" step="0.1" value="1.5">
+                </div>
+            </section>
+        </div>
+
+        <!-- Export Section -->
+        <div class="p-6 bg-slate-900 border-t border-slate-800">
+            <h3 class="text-xs font-bold text-slate-400 mb-3 uppercase" data-i18n="exportEngine">算圖匯出引擎</h3>
+            <div class="grid grid-cols-2 gap-3">
+                <button id="exportWebmBtn"
+                    class="py-3 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 font-bold text-sm shadow-[0_4px_15px_rgba(79,70,229,0.3)] transition-all flex flex-col items-center">
+                    <span>WebM 影片</span>
+                    <span class="text-[10px] text-blue-200">1080p + 音效</span>
+                </button>
+                <button id="exportGifBtn"
+                    class="py-3 rounded-lg bg-gradient-to-r from-esports-purple to-pink-600 hover:from-purple-500 hover:to-pink-500 font-bold text-sm shadow-[0_4px_15px_rgba(166,74,255,0.3)] transition-all flex flex-col items-center">
+                    <span>GIF 動圖</span>
+                    <span class="text-[10px] text-purple-200">480p 高畫質</span>
+                </button>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-3 text-center" data-i18n="exportHint">提示：匯出時長預設為 3 秒。</p>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Petpet Generator Core Engine
+         */
+
+        // --- 1. i18n & Configuration ---
+        const i18n = {
+            zh: {
+                editMode: "編輯模式", editModeActive: "編輯模式啟用 (滾輪縮放 / 拖曳移動)",
+                mediaAssets: "多媒體資源", presets: "角色大廳 (Presets)", custom: "自訂", presetSlime: "預設：史萊姆",
+                uploadStatic: "上傳靜止圖", uploadSquished: "上傳被摸圖(可選)", uploadBGM: "背景音樂 (BGM)",
+                positionTweaks: "位置與形變微調", syncToSquish: "拷貝至被摸", reset: "還原預設",
+                staticState: "靜止時", squishedState: "被摸時", petSpeed: "摸頭速度",
+                exportEngine: "算圖匯出引擎", exportHint: "提示：按住畫布摸頭，匯出時長為 3 秒。",
+                ctrlSize: "圖片大小", ctrlX: "圖片 X 座標", ctrlY: "圖片 Y 座標",
+                ctrlHandSize: "手部大小", ctrlHandX: "手部 X 座標", ctrlHandY: "手部 Y 座標", ctrlSquish: "擠壓強度"
+            },
+            en: {
+                editMode: "Edit Mode", editModeActive: "Edit Mode (Scroll Zoom / Drag Move)",
+                mediaAssets: "Media Assets", presets: "Presets", custom: "Custom", presetSlime: "Preset: Slime",
+                uploadStatic: "Upload Static", uploadSquished: "Upload Squished (Opt)", uploadBGM: "Background Music",
+                positionTweaks: "Position & Tweaks", syncToSquish: "Sync to Squish", reset: "Reset Default",
+                staticState: "Static", squishedState: "Squished", petSpeed: "Petting Speed",
+                exportEngine: "Export Engine", exportHint: "Hold canvas to pet. Export records 3s.",
+                ctrlSize: "Image Size", ctrlX: "Image X", ctrlY: "Image Y",
+                ctrlHandSize: "Hand Size", ctrlHandX: "Hand X", ctrlHandY: "Hand Y", ctrlSquish: "Squish Intensity"
+            },
+            ja: {
+                editMode: "編集モード", editModeActive: "編集モード (スクロール拡大 / ドラッグ移動)",
+                mediaAssets: "メディア素材", presets: "プリセット", custom: "カスタム", presetSlime: "スライム",
+                uploadStatic: "静止画アップロード", uploadSquished: "なでられ画像(任意)", uploadBGM: "BGM",
+                positionTweaks: "位置・変形調整", syncToSquish: "なでられ状態へコピー", reset: "リセット",
+                staticState: "静止時", squishedState: "なでられ時", petSpeed: "なでる速度",
+                exportEngine: "エクスポートエンジン", exportHint: "キャンバス長押しでなでる。録画は3秒間。",
+                ctrlSize: "画像サイズ", ctrlX: "画像X座標", ctrlY: "画像Y座標",
+                ctrlHandSize: "手サイズ", ctrlHandX: "手X座標", ctrlHandY: "手Y座標", ctrlSquish: "押しつぶし強度"
+            }
+        };
+
+        let currentLang = 'en';
+
+        // --- 2. State Management ---
+        const defaultStateParams = {
+            static: { size: 0.8, x: 0, y: 0.2, handSize: 1, handX: 0, handY: 0, squish: 0 },
+            squished: { size: 0.85, x: 0, y: 0.25, handSize: 1, handX: 0, handY: 0.1, squish: 0.3 },
+            speed: 1.5
+        };
+
+        let state = {
+            mode: 'play', // 'play' or 'edit'
+            isPetting: false,
+            petTime: 0,
+            activeTab: 'static', // 'static' or 'squished'
+            isRecording: false,
+            bgmPlaying: false,
+            params: JSON.parse(JSON.stringify(defaultStateParams))
+        };
+
+        // Assets
+        const assets = {
+            baseImg: new Image(),
+            squishImg: null, // Optional separate image
+            handImg: new Image()
+        };
+
+        // --- 3. Default Assets Generators (No external dependencies) ---
+        // Procedural SVG Hand (Petpet style glove)
+        const svgHand = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <path d="M10,50 Q10,30 30,30 Q40,10 60,10 Q80,10 90,30 Q95,45 90,60 Q85,80 60,90 Q30,90 15,70 Z" fill="%23FFFFFF" stroke="%23333333" stroke-width="3"/>
+    <path d="M30,30 Q40,10 60,10" fill="none" stroke="%23E2E8F0" stroke-width="5"/>
+    <path d="M40,30 V50 M60,25 V45 M80,35 V55" stroke="%23CCCCCC" stroke-width="4" stroke-linecap="round"/>
+</svg>`;
+        assets.handImg.src = svgHand;
+
+        // Procedural SVG Slime (Default character)
+        const svgSlime = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <path d="M50,20 C80,20 90,60 90,80 C90,90 80,95 50,95 C20,95 10,90 10,80 C10,60 20,20 50,20 Z" fill="%2300FFA3" opacity="0.8"/>
+    <circle cx="35" cy="55" r="8" fill="%23111"/>
+    <circle cx="65" cy="55" r="8" fill="%23111"/>
+    <path d="M45,70 Q50,75 55,70" fill="none" stroke="%23111" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="37" cy="53" r="3" fill="white"/>
+    <circle cx="67" cy="53" r="3" fill="white"/>
+</svg>`;
+
+        // --- 4. Audio Engine (Web Audio API) ---
+        let audioCtx;
+        let bgmBuffer;
+        let bgmSource;
+        let gainNode;
+        let customAudioUrl = null;
+
+        async function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            gainNode = audioCtx.createGain();
+            gainNode.gain.value = document.getElementById('volumeSlider').value;
+            gainNode.connect(audioCtx.destination);
+            generateChiptune(); // Generate default BGM
+        }
+
+        function generateChiptune() {
+            // A simple procedural 8-bit style loop
+            const sampleRate = audioCtx.sampleRate;
+            const length = sampleRate * 2; // 2 seconds
+            bgmBuffer = audioCtx.createBuffer(1, length, sampleRate);
+            const data = bgmBuffer.getChannelData(0);
+            for (let i = 0; i < length; i++) {
+                const t = i / sampleRate;
+                const freq = (t % 0.5 < 0.25) ? 440 : 554; // Beep boop
+                data[i] = Math.sign(Math.sin(2 * Math.PI * freq * t)) * 0.1 * Math.exp(-3 * (t % 0.25));
+            }
+        }
+
+        async function playBGM() {
+            if (!audioCtx) await initAudio();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            if (bgmSource) bgmSource.stop();
+            bgmSource = audioCtx.createBufferSource();
+
+            if (customAudioUrl) {
+                // Handle custom uploaded audio via object URL
+                const audio = new Audio(customAudioUrl);
+                audio.loop = true;
+                bgmSource = audioCtx.createMediaElementSource(audio);
+                bgmSource.connect(gainNode);
+                audio.play().catch(e => console.log(e));
+                bgmSource._element = audio;
+            } else {
+                bgmSource.buffer = bgmBuffer;
+                bgmSource.loop = true;
+                bgmSource.connect(gainNode);
+                bgmSource.start();
+            }
+            state.bgmPlaying = true;
+            document.getElementById('toggleBgmBtn').innerText = '⏸️';
+            document.getElementById('toggleBgmBtn').classList.add('text-esports-neon');
+        }
+
+        function pauseBGM() {
+            if (bgmSource) {
+                if (bgmSource._element) bgmSource._element.pause();
+                else bgmSource.stop();
+            }
+            state.bgmPlaying = false;
+            document.getElementById('toggleBgmBtn').innerText = '▶️';
+            document.getElementById('toggleBgmBtn').classList.remove('text-esports-neon');
+        }
+
+        // --- 5. Initializer & UI Bindings ---
+        function initApp(lang) {
+            currentLang = lang;
+            document.getElementById('langOverlay').classList.add('hidden');
+            updateI18n();
+            initAudio(); // Unlock audio
+
+            // Load default preset
+            loadPreset('slime');
+
+            // Start Render Loop
+            requestAnimationFrame(renderLoop);
+        }
+
+        function updateI18n() {
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (i18n[currentLang][key]) el.innerText = i18n[currentLang][key];
+            });
+            renderControlSliders(); // Re-render to update labels
+        }
+
+        // --- 6. Canvas & Rendering Logic ---
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvasContainer');
+
+        // Fixed internal resolution, visually scaled by CSS
+        const LOGICAL_SIZE = 600;
+
+        function resizeCanvas() {
+            const size = Math.min(container.clientWidth, container.clientHeight) - 64;
+            canvas.style.width = `${size}px`;
+            canvas.style.height = `${size}px`;
+            canvas.width = LOGICAL_SIZE;
+            canvas.height = LOGICAL_SIZE;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function renderLoop() {
+            if (!assets.baseImg.src) return requestAnimationFrame(renderLoop);
+
+            ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+
+            // Update Petting Time
+            if (state.isPetting) {
+                state.petTime += (16 / 1000) * state.params.speed * 10;
+            } else {
+                // Return to 0 smoothly
+                state.petTime = state.petTime % (Math.PI * 2);
+                if (state.petTime > 0.1) state.petTime += (Math.PI * 2 - state.petTime) * 0.1;
+                else state.petTime = 0;
+            }
+
+            // Interpolate between static and squished states based on sin wave
+            // Sine wave goes from 0 to 1 back to 0 during petting
+            const cycle = state.isPetting ? (Math.sin(state.petTime) + 1) / 2 : 0;
+
+            const curP = {
+                size: lerp(state.params.static.size, state.params.squished.size, cycle),
+                x: lerp(state.params.static.x, state.params.squished.x, cycle),
+                y: lerp(state.params.static.y, state.params.squished.y, cycle),
+                squish: lerp(state.params.static.squish, state.params.squished.squish, cycle),
+                handSize: lerp(state.params.static.handSize, state.params.squished.handSize, cycle),
+                handX: lerp(state.params.static.handX, state.params.squished.handX, cycle),
+                handY: lerp(state.params.static.handY, state.params.squished.handY, cycle),
+            };
+
+            const cx = LOGICAL_SIZE / 2;
+            const cy = LOGICAL_SIZE / 2;
+
+            // Draw Character Image
+            ctx.save();
+            ctx.translate(cx + curP.x * LOGICAL_SIZE, cy + curP.y * LOGICAL_SIZE);
+
+            // Physics Squish (anchor at bottom)
+            const squishY = 1 - curP.squish;
+            const squishX = 1 + (curP.squish * 0.5); // Widen slightly when squished
+            ctx.scale(squishX * curP.size, squishY * curP.size);
+
+            // Move anchor to bottom center
+            ctx.translate(0, 200);
+
+            const activeImg = (assets.squishImg && cycle > 0.5) ? assets.squishImg : assets.baseImg;
+            const imgW = 400;
+            const imgH = 400 * (activeImg.height / activeImg.width);
+
+            ctx.drawImage(activeImg, -imgW / 2, -imgH, imgW, imgH);
+            ctx.restore();
+
+            // Draw Hand Image
+            ctx.save();
+            // Petpet hand typically overlaps from top right
+            ctx.translate(cx + 100 + curP.handX * LOGICAL_SIZE, cy - 100 + curP.handY * LOGICAL_SIZE);
+
+            // Hand animation mechanics
+            let handScaleY = 1;
+            let handRotate = 0;
+            if (state.isPetting) {
+                // Hand presses down
+                handScaleY = 1 - (cycle * 0.2);
+                handRotate = -cycle * 0.1;
+            }
+
+            ctx.rotate(handRotate);
+            ctx.scale(curP.handSize, curP.handSize * handScaleY);
+            ctx.drawImage(assets.handImg, -150, -150, 300, 300);
+            ctx.restore();
+
+            // Draw Edit Mode Gizmos
+            if (state.mode === 'edit') {
+                ctx.strokeStyle = '#A64AFF';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(cx - LOGICAL_SIZE / 2 * 0.8, cy - LOGICAL_SIZE / 2 * 0.8, LOGICAL_SIZE * 0.8, LOGICAL_SIZE * 0.8);
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = '#00FFA3';
+                ctx.beginPath();
+                ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (!state.isRecording) {
+                requestAnimationFrame(renderLoop);
+            }
+        }
+
+        function lerp(start, end, amt) {
+            return (1 - amt) * start + amt * end;
+        }
+
+        // --- 7. Interactive Inputs (Mouse/Touch) ---
+        let isDragging = false;
+        let dragStart = { x: 0, y: 0 };
+        let dragTarget = null; // 'image' or 'hand'
+
+        function getRelativePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: (clientX - rect.left) / rect.width,
+                y: (clientY - rect.top) / rect.height
+            };
+        }
+
+        canvas.addEventListener('mousedown', handleInteractStart);
+        canvas.addEventListener('touchstart', handleInteractStart, { passive: false });
+        window.addEventListener('mouseup', handleInteractEnd);
+        window.addEventListener('touchend', handleInteractEnd);
+        window.addEventListener('mousemove', handleInteractMove);
+        window.addEventListener('touchmove', handleInteractMove, { passive: false });
+        canvas.addEventListener('wheel', handleWheel, { passive: false });
+
+        function handleInteractStart(e) {
+            if (e.type === 'touchstart') e.preventDefault();
+            if (state.mode === 'play') {
+                state.isPetting = true;
+            } else if (state.mode === 'edit') {
+                isDragging = true;
+                dragStart = getRelativePos(e);
+                // Determine what we are dragging (simple split screen logic)
+                dragTarget = dragStart.x > 0.5 ? 'hand' : 'image';
+            }
+        }
+
+        function handleInteractEnd() {
+            state.isPetting = false;
+            isDragging = false;
+        }
+
+        function handleInteractMove(e) {
+            if (!isDragging || state.mode !== 'edit') return;
+            if (e.type === 'touchmove') e.preventDefault();
+
+            const pos = getRelativePos(e);
+            const dx = pos.x - dragStart.x;
+            const dy = pos.y - dragStart.y;
+            dragStart = pos;
+
+            const t = state.activeTab;
+            if (dragTarget === 'image') {
+                state.params[t].x += dx * 2;
+                state.params[t].y += dy * 2;
+            } else {
+                state.params[t].handX += dx * 2;
+                state.params[t].handY += dy * 2;
+            }
+            updateSlidersFromState();
+        }
+
+        function handleWheel(e) {
+            if (state.mode !== 'edit') return;
+            e.preventDefault();
+            const t = state.activeTab;
+            const pos = getRelativePos(e);
+            const target = pos.x > 0.5 ? 'handSize' : 'size';
+
+            let delta = e.deltaY > 0 ? -0.05 : 0.05;
+            state.params[t][target] = Math.max(0.1, Math.min(3, state.params[t][target] + delta));
+            updateSlidersFromState();
+        }
+
+        // --- 8. UI Control Bindings ---
+
+        // Edit Mode Toggle
+        document.getElementById('editModeToggle').addEventListener('change', (e) => {
+            state.mode = e.target.checked ? 'edit' : 'play';
+            canvas.classList.toggle('cursor-edit', state.mode === 'edit');
+            document.getElementById('editModeBadge').classList.toggle('hidden', state.mode !== 'edit');
+
+            const dot = e.target.nextElementSibling.nextElementSibling;
+            if (state.mode === 'edit') dot.classList.add('translate-x-4');
+            else dot.classList.remove('translate-x-4');
+        });
+
+        // Tabs
+        const tabStatic = document.getElementById('tabStatic');
+        const tabSquished = document.getElementById('tabSquished');
+
+        function switchTab(tab) {
+            state.activeTab = tab;
+
+            if (tab === 'static') {
+                tabStatic.classList.replace('text-slate-400', 'text-white');
+                tabStatic.classList.replace('bg-transparent', 'bg-esports-purple');
+                tabStatic.classList.add('shadow-md');
+                tabSquished.classList.replace('text-white', 'text-slate-400');
+                tabSquished.classList.remove('bg-esports-purple', 'shadow-md');
+                // Auto stop petting
+                state.isPetting = false;
+            } else {
+                tabSquished.classList.replace('text-slate-400', 'text-white');
+                tabSquished.classList.add('bg-esports-purple', 'shadow-md');
+                tabStatic.classList.replace('text-white', 'text-slate-400');
+                tabStatic.classList.remove('bg-esports-purple', 'shadow-md');
+                // Preview squished state continuously
+                if (state.mode === 'edit') state.isPetting = true;
+            }
+            renderControlSliders();
+        }
+
+        tabStatic.addEventListener('click', () => switchTab('static'));
+        tabSquished.addEventListener('click', () => switchTab('squished'));
+
+        // Sliders Generation
+        const sliderConfig = [
+            { key: 'size', min: 0.1, max: 2, step: 0.01, i18nKey: 'ctrlSize' },
+            { key: 'x', min: -1, max: 1, step: 0.01, i18nKey: 'ctrlX' },
+            { key: 'y', min: -1, max: 1, step: 0.01, i18nKey: 'ctrlY' },
+            { key: 'handSize', min: 0.1, max: 2, step: 0.01, i18nKey: 'ctrlHandSize' },
+            { key: 'handX', min: -1, max: 1, step: 0.01, i18nKey: 'ctrlHandX' },
+            { key: 'handY', min: -1, max: 1, step: 0.01, i18nKey: 'ctrlHandY' },
+            { key: 'squish', min: 0, max: 0.8, step: 0.01, i18nKey: 'ctrlSquish' },
+        ];
+
+        function renderControlSliders() {
+            const container = document.getElementById('controlsContainer');
+            container.innerHTML = '';
+            const currentParams = state.params[state.activeTab];
+
+            sliderConfig.forEach(conf => {
+                const label = i18n[currentLang][conf.i18nKey];
+                const val = currentParams[conf.key];
+
+                const div = document.createElement('div');
+                div.className = 'space-y-1';
+                div.innerHTML = `
+            <div class="flex justify-between text-[10px] font-bold text-slate-400 uppercase">
+                <span>${label}</span>
+                <span id="val_${conf.key}" class="font-mono text-esports-neon">${val.toFixed(2)}</span>
+            </div>
+            <input type="range" id="slider_${conf.key}" min="${conf.min}" max="${conf.max}" step="${conf.step}" value="${val}">
+        `;
+                container.appendChild(div);
+
+                const slider = div.querySelector('input');
+                slider.addEventListener('input', (e) => {
+                    const v = parseFloat(e.target.value);
+                    state.params[state.activeTab][conf.key] = v;
+                    document.getElementById(`val_${conf.key}`).innerText = v.toFixed(2);
+                    // If in squish tab, ensure preview is active
+                    if (state.activeTab === 'squished') state.isPetting = true;
+                });
+            });
+        }
+
+        function updateSlidersFromState() {
+            sliderConfig.forEach(conf => {
+                const slider = document.getElementById(`slider_${conf.key}`);
+                const valText = document.getElementById(`val_${conf.key}`);
+                if (slider && valText) {
+                    const v = state.params[state.activeTab][conf.key];
+                    slider.value = v;
+                    valText.innerText = v.toFixed(2);
+                }
+            });
+        }
+
+        // Action Buttons
+        document.getElementById('btnSyncStatic').addEventListener('click', () => {
+            state.params.squished = JSON.parse(JSON.stringify(state.params.static));
+            // Apply default squish delta
+            state.params.squished.squish = Math.min(0.8, state.params.static.squish + 0.3);
+            state.params.squished.size *= 1.05;
+            state.params.squished.y += 0.05;
+            state.params.squished.handY += 0.1;
+            if (state.activeTab === 'squished') updateSlidersFromState();
+        });
+
+        document.getElementById('btnReset').addEventListener('click', () => {
+            state.params = JSON.parse(JSON.stringify(defaultStateParams));
+            document.getElementById('speedSlider').value = 1.5;
+            document.getElementById('speedVal').innerText = "1.5x";
+            updateSlidersFromState();
+        });
+
+        document.getElementById('speedSlider').addEventListener('input', (e) => {
+            state.params.speed = parseFloat(e.target.value);
+            document.getElementById('speedVal').innerText = state.params.speed.toFixed(1) + "x";
+        });
+
+        // File Uploads
+        function handleImageUpload(e, targetObj) {
+            const file = e.target.files[0];
+            if (file) {
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => { targetObj.src = url; };
+                img.src = url;
+            }
+        }
+        document.getElementById('staticUpload').addEventListener('change', e => {
+            handleImageUpload(e, assets.baseImg);
+            document.getElementById('presetSelect').value = 'custom';
+        });
+        document.getElementById('squishedUpload').addEventListener('change', e => {
+            assets.squishImg = new Image();
+            handleImageUpload(e, assets.squishImg);
+        });
+        document.getElementById('bgmUpload').addEventListener('change', e => {
+            const file = e.target.files[0];
+            if (file) {
+                customAudioUrl = URL.createObjectURL(file);
+                if (state.bgmPlaying) playBGM();
+            }
+        });
+
+        document.getElementById('toggleBgmBtn').addEventListener('click', () => {
+            if (state.bgmPlaying) pauseBGM();
+            else playBGM();
+        });
+        document.getElementById('volumeSlider').addEventListener('input', (e) => {
+            if (gainNode) gainNode.gain.value = parseFloat(e.target.value);
+        });
+
+        // Presets
+        document.getElementById('presetSelect').addEventListener('change', (e) => {
+            loadPreset(e.target.value);
+        });
+
+        function loadPreset(presetId) {
+            if (presetId === 'slime') {
+                assets.baseImg.src = svgSlime;
+                assets.squishImg = null;
+                customAudioUrl = null; // Revert to chiptune
+                if (state.bgmPlaying) playBGM();
+                document.getElementById('btnReset').click();
+            }
+        }
+
+        // --- 9. Export Engine (WebM & GIF) ---
+        const EXPORT_DURATION = 3000; // 3 seconds
+
+        // GIF Worker construction via Blob to avoid CORS
+        const gifWorkerBlob = new Blob([`
+    // Minimal gif.worker.js injected
+    importScripts('https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js');
+`], { type: 'application/javascript' });
+        const gifWorkerUrl = URL.createObjectURL(gifWorkerBlob);
+
+        function showRenderMask(title) {
+            const mask = document.getElementById('renderOverlay');
+            mask.classList.remove('hidden');
+            document.getElementById('renderTitle').innerText = title;
+            document.getElementById('renderProgress').style.width = '0%';
+            document.getElementById('renderStatus').innerText = 'Initializing...';
+        }
+
+        function hideRenderMask() {
+            document.getElementById('renderOverlay').classList.add('hidden');
+        }
+
+        function updateRenderProgress(percent, statusText) {
+            document.getElementById('renderProgress').style.width = `${percent * 100}%`;
+            if (statusText) document.getElementById('renderStatus').innerText = statusText;
+        }
+
+        // Ensure 1080p and 480p output regardless of display logic
+        const exportCanvas = document.createElement('canvas');
+        const exportCtx = exportCanvas.getContext('2d');
+
+        async function startExport(type) {
+            if (state.isRecording) return;
+
+            // Preparation
+            state.isRecording = true;
+            state.isPetting = true; // Auto pet during record
+            state.mode = 'play'; // Force play mode to hide UI gizmos
+
+            // UI Effects
+            const indicator = document.getElementById('recordIndicator');
+            const timer = document.getElementById('recordTimer');
+            container.classList.add('recording-pulse');
+            indicator.classList.remove('opacity-0');
+
+            const startTime = Date.now();
+            const fps = 30;
+            const framesCount = (EXPORT_DURATION / 1000) * fps;
+            const frames = [];
+
+            // Setup Export Resolution
+            if (type === 'webm') {
+                exportCanvas.width = 1080;
+                exportCanvas.height = 1080;
+            } else {
+                exportCanvas.width = 480;
+                exportCanvas.height = 480;
+            }
+
+            // Capture Loop for WebM
+            let mediaRecorder;
+            let chunks = [];
+            if (type === 'webm') {
+                const stream = exportCanvas.captureStream(fps);
+
+                // Add Audio Track if context exists and is playing
+                if (audioCtx && state.bgmPlaying) {
+                    const dest = audioCtx.createMediaStreamDestination();
+                    gainNode.connect(dest);
+                    stream.addTrack(dest.stream.getAudioTracks()[0]);
+                }
+
+                mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                mediaRecorder.ondataavailable = e => chunks.push(e.data);
+                mediaRecorder.start();
+            }
+
+            // Manual Capture Loop Frame by Frame
+            return new Promise(resolve => {
+                let frameIdx = 0;
+
+                function captureFrame() {
+                    const now = Date.now();
+                    const elapsed = now - startTime;
+
+                    // Update Timer UI
+                    const remaining = Math.max(0, EXPORT_DURATION - elapsed);
+                    timer.innerText = `00:0${Math.ceil(remaining / 1000)}`;
+
+                    // Render to main canvas (to update state and visuals)
+                    renderLoop();
+
+                    // Copy main canvas to export canvas with correct resolution
+                    exportCtx.fillStyle = '#151A25'; // Background color
+                    exportCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+                    exportCtx.drawImage(canvas, 0, 0, exportCanvas.width, exportCanvas.height);
+
+                    if (type === 'gif') {
+                        // Store frame data
+                        const imgData = exportCtx.getImageData(0, 0, exportCanvas.width, exportCanvas.height);
+                        frames.push(imgData);
+                    }
+
+                    if (elapsed < EXPORT_DURATION) {
+                        // WebM handles its own timing via captureStream, but we still need to drive the loop
+                        // For GIF, we just push frames. We use requestAnimationFrame to not block UI completely during record
+                        requestAnimationFrame(captureFrame);
+                    } else {
+                        // Finished recording
+                        finishRecording();
+                    }
+                }
+
+                captureFrame();
+
+                function finishRecording() {
+                    state.isRecording = false;
+                    state.isPetting = false;
+                    container.classList.remove('recording-pulse');
+                    indicator.classList.add('opacity-0');
+
+                    if (type === 'webm') {
+                        mediaRecorder.onstop = () => {
+                            const blob = new Blob(chunks, { type: 'video/webm' });
+                            downloadBlob(blob, 'petpet.webm');
+                            resolve();
+                            // Resume audio main routing
+                            if (audioCtx) gainNode.connect(audioCtx.destination);
+                        };
+                        mediaRecorder.stop();
+                    } else if (type === 'gif') {
+                        processGIF(frames).then(resolve);
+                    }
+
+                    // Resume regular loop
+                    renderLoop();
+                }
+            });
+        }
+
+        async function processGIF(frames) {
+            showRenderMask('RENDERING GIF');
+
+            const gif = new GIF({
+                workers: 2,
+                quality: 10,
+                workerScript: gifWorkerUrl,
+                width: 480,
+                height: 480,
+                background: '#151A25',
+                transparent: null
+            });
+
+            frames.forEach(frame => {
+                gif.addFrame(frame, { delay: 1000 / 30 }); // 30fps
+            });
+
+            gif.on('progress', p => {
+                updateRenderProgress(p, `Processing threads... ${Math.round(p * 100)}%`);
+            });
+
+            gif.on('finished', blob => {
+                updateRenderProgress(1, 'Complete!');
+                setTimeout(() => {
+                    hideRenderMask();
+                    downloadBlob(blob, 'petpet.gif');
+                }, 500);
+            });
+
+            gif.render();
+        }
+
+        function downloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+        }
+
+        // Bind Export Buttons
+        document.getElementById('exportWebmBtn').addEventListener('click', () => startExport('webm'));
+        document.getElementById('exportGifBtn').addEventListener('click', () => startExport('gif'));
+
+    </script>
+</body>
+
+</html>
